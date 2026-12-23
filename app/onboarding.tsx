@@ -36,6 +36,7 @@ import Colors from "@/constants/colors";
 import { useAppContext } from "@/contexts/AppContext";
 import { useSubscription, REVENUECAT_ENTITLEMENT_IDENTIFIER } from "@/lib/revenuecat";
 import { getApiUrl } from "@/lib/query-client";
+import { describeOfferingsProblem, offeringsErrorForLog } from "@/lib/offeringsProblem";
 import { PurchasesPackage } from "react-native-purchases";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
@@ -301,6 +302,7 @@ function PaywallSlide({
   isRestoring,
   offeringsIsLoading,
   offeringsIsError,
+  offeringsError,
   onRetryOfferings,
   purchaseError,
 }: {
@@ -314,6 +316,7 @@ function PaywallSlide({
   isRestoring: boolean;
   offeringsIsLoading: boolean;
   offeringsIsError: boolean;
+  offeringsError: unknown;
   onRetryOfferings: () => void;
   purchaseError: string | null;
 }) {
@@ -336,6 +339,13 @@ function PaywallSlide({
     lifetimePackage ? ["lifetime"] : []
   );
   const noPlansAvailable = availablePlans.length === 0;
+  const pricingUnavailable = !offeringsIsLoading && (offeringsIsError || noPlansAvailable);
+  const pricingProblem = describeOfferingsProblem(offeringsError);
+  useEffect(() => {
+    if (pricingUnavailable) {
+      console.warn("Paywall has no plans:", offeringsErrorForLog(offeringsError));
+    }
+  }, [pricingUnavailable, offeringsError]);
   const effectiveBilling = availablePlans.includes(billing) ? billing : availablePlans[0];
 
   const packageFor: Record<Plan, PurchasesPackage | null> = {
@@ -403,12 +413,15 @@ function PaywallSlide({
             <PaywallSkeletonRow />
             <PaywallSkeletonRow />
           </View>
-        ) : offeringsIsError || noPlansAvailable ? (
+        ) : pricingUnavailable ? (
           <View style={paywall.errorWrap}>
-            <Feather name="wifi-off" size={22} color={C.textTertiary} />
-            <Text style={paywall.errorText}>
-              Couldn&apos;t load pricing. Check your connection and try again.
-            </Text>
+            <Feather
+              name={pricingProblem.isNetwork ? "wifi-off" : "alert-circle"}
+              size={22}
+              color={C.textTertiary}
+            />
+            <Text style={paywall.errorText}>{pricingProblem.message}</Text>
+            <Text style={paywall.legal}>Ref {pricingProblem.reference}</Text>
             <Pressable
               onPress={onRetryOfferings}
               style={paywall.retryBtn}
@@ -532,13 +545,17 @@ function PaywallSlide({
           )}
         </Pressable>
 
-        <Text style={paywall.legal}>
-          {!isSubscriptionPlan
-            ? `${lifetimePrice} once. This is a one-time purchase, not a subscription — nothing renews and there is nothing to cancel.`
-            : showTrial
-              ? `${trialDays} days free, then ${weeklyPrice} per week. Auto-renews until cancelled; cancel anytime in Settings at least 24 hours before renewal.`
-              : `${priceFor[effectiveBilling]} ${periodFor[effectiveBilling]}. Auto-renews until cancelled; cancel anytime in Settings.`}
-        </Text>
+        {/* Terms describe the selected plan. With no plan there is nothing to
+            describe, and this used to read "undefined undefined." */}
+        {selectedPackage && !offeringsIsLoading && !pricingUnavailable && (
+          <Text style={paywall.legal}>
+            {!isSubscriptionPlan
+              ? `${lifetimePrice} once. This is a one-time purchase, not a subscription — nothing renews and there is nothing to cancel.`
+              : showTrial
+                ? `${trialDays} days free, then ${weeklyPrice} per week. Auto-renews until cancelled; cancel anytime in Settings at least 24 hours before renewal.`
+                : `${priceFor[effectiveBilling]} ${periodFor[effectiveBilling]}. Auto-renews until cancelled; cancel anytime in Settings.`}
+          </Text>
+        )}
 
         <View style={paywall.legalLinks}>
           <Pressable
@@ -624,7 +641,7 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const { directPaywall } = useLocalSearchParams<{ directPaywall?: string }>();
   const { markOnboardingComplete } = useAppContext();
-  const { weeklyPackage, annualPackage, lifetimePackage, trialDays, purchase, restore, isPurchasing, isRestoring, offeringsIsLoading, offeringsIsError, refetchOfferings } = useSubscription();
+  const { weeklyPackage, annualPackage, lifetimePackage, trialDays, purchase, restore, isPurchasing, isRestoring, offeringsIsLoading, offeringsIsError, offeringsError, refetchOfferings } = useSubscription();
   const listRef = useRef<FlatList>(null);
   const initialIndex = directPaywall === "1" ? SLIDES.length : 0;
   const [activeIndex, setActiveIndex] = useState(initialIndex);
@@ -731,6 +748,7 @@ export default function OnboardingScreen() {
             isRestoring={isRestoring}
             offeringsIsLoading={offeringsIsLoading}
             offeringsIsError={offeringsIsError}
+            offeringsError={offeringsError}
             onRetryOfferings={refetchOfferings}
             purchaseError={purchaseError}
           />
@@ -739,7 +757,7 @@ export default function OnboardingScreen() {
       return <OnboardingSlide item={item} index={index} />;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weeklyPackage, annualPackage, lifetimePackage, trialDays, isPurchasing, isRestoring, offeringsIsLoading, offeringsIsError, refetchOfferings, purchaseError]
+    [weeklyPackage, annualPackage, lifetimePackage, trialDays, isPurchasing, isRestoring, offeringsIsLoading, offeringsIsError, offeringsError, refetchOfferings, purchaseError]
   );
 
   const data: ((typeof SLIDES)[number] | "paywall")[] = [...SLIDES, "paywall"];

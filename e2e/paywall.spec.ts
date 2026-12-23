@@ -99,6 +99,8 @@ test.describe("paywall and purchase", () => {
     await page.goto("/");
     await button(page, "Skip to plans").click();
     await expect(page.getByText(/Couldn.t load pricing/)).toBeVisible();
+    await expect(page.getByText(/undefined|Auto-renews/)).toHaveCount(0);
+    await expect(page.getByText(/Check your connection/)).toHaveCount(0);
     await snap(page, "paywall-pricing-error");
 
     await page.evaluate(() => {
@@ -114,6 +116,7 @@ test.describe("paywall and purchase", () => {
     await button(page, "Skip to plans").click();
     await expect(page.getByText(/Couldn.t load pricing/)).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Start|Subscribe|Buy)/ })).toHaveCount(0);
+    await expect(page.getByText(/undefined|Auto-renews/)).toHaveCount(0);
   });
 
   test("a subscriber goes straight to the app and never sees the plans", async ({ page, rc }) => {
